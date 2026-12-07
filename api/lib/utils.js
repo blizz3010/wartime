@@ -13,16 +13,42 @@ export function getTheater(req) {
 }
 
 /**
- * Strip HTML tags and decode common HTML entities.
+ * Strip HTML tags and decode XML/HTML entities.
+ * Feeds such as FOX and NPR emit `&apos;`, and some descriptions are
+ * double-encoded (`&amp;quot;`, `&amp;apos;`). Ampersands are collapsed
+ * first so those forms resolve to the character readers should see.
  */
+function decodeXmlChar(raw, codePoint) {
+  if (!Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10FFFF) return raw;
+  // Drop nulls, surrogates, and non-whitespace controls rather than emitting them.
+  if (
+    codePoint === 0 ||
+    codePoint === 0x7F ||
+    codePoint === 0xFFFE ||
+    codePoint === 0xFFFF ||
+    (codePoint >= 0xD800 && codePoint <= 0xDFFF) ||
+    (codePoint < 0x20 && codePoint !== 0x9 && codePoint !== 0xA && codePoint !== 0xD)
+  ) {
+    return '';
+  }
+  return String.fromCodePoint(codePoint);
+}
+
 export function stripHtml(html) {
-  return (html || '')
-    .replace(/<[^>]*>?/g, '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;/g, "'");
+  let text = (html || '').replace(/<[^>]*>?/g, '');
+  let prev;
+  for (let i = 0; i < 3 && text !== prev; i++) {
+    prev = text;
+    text = text.replace(/&amp;/gi, '&');
+  }
+  return text
+    .replace(/&#x([0-9a-f]+);/gi, (raw, hex) => decodeXmlChar(raw, parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (raw, dec) => decodeXmlChar(raw, parseInt(dec, 10)))
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'");
 }
 
 /**
@@ -45,7 +71,7 @@ export function parseRSS(xml, { sourceName = null, descLimit = 500 } = {}) {
     if (title.trim()) {
       const item = {
         title: stripHtml(title.trim()),
-        link: link.trim(),
+        link: stripHtml(link.trim()),
         description: stripHtml(desc.trim()).slice(0, descLimit),
         pubDate: pubDate.trim(),
       };
