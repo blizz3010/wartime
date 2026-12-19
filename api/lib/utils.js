@@ -52,6 +52,27 @@ export function stripHtml(html) {
 }
 
 /**
+ * Extract the inner text of the first matching RSS tag.
+ * Tag names are matched case-insensitively so feeds that emit
+ * `<Title>` or `<PUBDATE>` still parse.
+ */
+function extractRssTag(block, tagName) {
+  const match = block.match(new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)<\\/${tagName}>`, 'i'));
+  return match ? match[1] : '';
+}
+
+/**
+ * Trim a tag value and unwrap a surrounding `<![CDATA[...]]>` block.
+ * Feeds often pretty-print CDATA on its own line; stripping tags first
+ * would otherwise treat the CDATA markers as HTML and drop the text.
+ */
+function unwrapRssValue(value) {
+  const trimmed = (value || '').trim();
+  const cdata = trimmed.match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/);
+  return (cdata ? cdata[1] : trimmed).trim();
+}
+
+/**
  * Parse RSS/XML into an array of item objects.
  * @param {string} xml - Raw XML string
  * @param {object} opts
@@ -64,16 +85,16 @@ export function parseRSS(xml, { sourceName = null, descLimit = 500 } = {}) {
   let match;
   while ((match = itemRegex.exec(xml)) !== null) {
     const block = match[1];
-    const title = (block.match(/<title[^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/) || [])[1] || '';
-    const link = (block.match(/<link[^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/link>/) || [])[1] || '';
-    const desc = (block.match(/<description[^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/description>/) || [])[1] || '';
-    const pubDate = (block.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/) || [])[1] || '';
+    const title = stripHtml(unwrapRssValue(extractRssTag(block, 'title')));
+    const link = stripHtml(unwrapRssValue(extractRssTag(block, 'link')));
+    const desc = stripHtml(unwrapRssValue(extractRssTag(block, 'description')));
+    const pubDate = unwrapRssValue(extractRssTag(block, 'pubDate'));
     if (title.trim()) {
       const item = {
-        title: stripHtml(title.trim()),
-        link: stripHtml(link.trim()),
-        description: stripHtml(desc.trim()).slice(0, descLimit),
-        pubDate: pubDate.trim(),
+        title,
+        link,
+        description: desc.slice(0, descLimit),
+        pubDate,
       };
       if (sourceName) item.sourceName = sourceName;
       items.push(item);

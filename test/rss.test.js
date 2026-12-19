@@ -42,6 +42,76 @@ test('RSS titles decode apostrophes and double-encoded quotes', () => {
   assert.equal(items[1].link, 'https://www.example.com/nuclear');
 });
 
+test('RSS parser unwraps whitespace-padded CDATA in title, link, and description', () => {
+  const xml = `
+    <rss><channel>
+      <item>
+        <title>
+          <![CDATA[Breaking headline]]>
+        </title>
+        <link>
+          <![CDATA[https://www.example.com/breaking]]>
+        </link>
+        <description>
+          <![CDATA[<p>Whitespace around CDATA</p>]]>
+        </description>
+        <pubDate>Sat, 19 Dec 2026 00:00:00 GMT</pubDate>
+      </item>
+    </channel></rss>`;
+
+  const items = parseRSS(xml);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, 'Breaking headline');
+  assert.equal(items[0].link, 'https://www.example.com/breaking');
+  assert.equal(items[0].description, 'Whitespace around CDATA');
+  assert.equal(items[0].pubDate, 'Sat, 19 Dec 2026 00:00:00 GMT');
+});
+
+test('RSS parser matches title, link, description, and pubDate case-insensitively', () => {
+  const xml = `
+    <rss><channel>
+      <item>
+        <Title>Uppercase tags</Title>
+        <Link>https://www.example.com/case</Link>
+        <Description>Case insensitive inner tags</Description>
+        <PubDate>Sat, 19 Dec 2026 01:00:00 GMT</PubDate>
+      </item>
+    </channel></rss>`;
+
+  const items = parseRSS(xml);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, 'Uppercase tags');
+  assert.equal(items[0].link, 'https://www.example.com/case');
+  assert.equal(items[0].description, 'Case insensitive inner tags');
+  assert.equal(items[0].pubDate, 'Sat, 19 Dec 2026 01:00:00 GMT');
+});
+
+test('RSS parser skips items whose title is empty after HTML stripping', () => {
+  const xml = `
+    <rss><channel>
+      <item>
+        <title><![CDATA[<b></b>]]></title>
+        <link>https://www.example.com/empty-cdata</link>
+        <description>CDATA title that strips to empty</description>
+      </item>
+      <item>
+        <title><b></b></title>
+        <link>https://www.example.com/empty-html</link>
+        <description>HTML title that strips to empty</description>
+      </item>
+      <item>
+        <title>Kept headline</title>
+        <link>https://www.example.com/kept</link>
+        <description>Still emitted</description>
+      </item>
+    </channel></rss>`;
+
+  const items = parseRSS(xml);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, 'Kept headline');
+  assert.equal(items[0].link, 'https://www.example.com/kept');
+});
+
 test('stripHtml keeps existing entity decoding and drops unsafe code points', () => {
   assert.equal(stripHtml('AT&amp;T said &quot;go&quot; &lt;now&gt;'), 'AT&T said "go" <now>');
   assert.equal(stripHtml('it&#039;s &#39;fine&#39;'), "it's 'fine'");
