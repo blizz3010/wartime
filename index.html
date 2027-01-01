@@ -4512,8 +4512,8 @@ function renderMarketCards(data,container){
       </div>
       <div style="font-family:var(--mono);font-size:.45rem;color:var(--text3);text-align:right">
         VIX: ${stress.components?.vix?.toFixed(1)||'—'}<br>
-        Oil impact: ${stress.components?.oilImpact?stress.components.oilImpact.toFixed(1)+'%':'—'}<br>
-        S&P 500 (1mo): ${stress.components?.sp500Month?stress.components.sp500Month.toFixed(1)+'%':'—'}
+        Oil impact: ${stress.components?.oilImpact!=null?stress.components.oilImpact.toFixed(1)+'%':'—'}<br>
+        S&P 500 (1mo): ${stress.components?.sp500Month!=null?stress.components.sp500Month.toFixed(1)+'%':'—'}
       </div>
     </div>
     <div style="height:4px;background:var(--border);border-radius:2px;margin-top:8px;overflow:hidden"><div style="height:100%;width:${stress.score||0}%;background:${stressColor};border-radius:2px;transition:width .3s"></div></div>
