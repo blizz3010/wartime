@@ -4,6 +4,63 @@
 
 import { getTheater, fetchWithTimeout } from './lib/utils.js';
 
+/**
+ * Round a finite market metric to 2 decimals.
+ * Zero is a real reading (flat day, price at baseline) and must not become null.
+ */
+export function roundMetric(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value * 100) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/**
+ * Map a Yahoo Finance chart payload onto the dashboard quote shape.
+ */
+export function buildQuote(ticker, result) {
+  const meta = result.meta || {};
+  const closes = result.indicators?.quote?.[0]?.close || [];
+
+  // Current price
+  const price = meta.regularMarketPrice || closes[closes.length - 1] || null;
+  const prevClose = meta.chartPreviousClose || meta.previousClose || null;
+
+  // Build sparkline from daily closes (last 30 days)
+  const sparkline = closes
+    .filter(c => c !== null)
+    .map(c => Math.round(c * 100) / 100);
+
+  // Calculate changes
+  const dayChange = price && prevClose ? ((price - prevClose) / prevClose * 100) : null;
+  const firstClose = sparkline.length > 0 ? sparkline[0] : null;
+  const monthChange = price && firstClose ? ((price - firstClose) / firstClose * 100) : null;
+
+  // War impact score: how far from pre-war baseline
+  const warImpact = price && ticker.baseline
+    ? ((price - ticker.baseline) / ticker.baseline * 100)
+    : null;
+
+  return {
+    symbol: ticker.symbol,
+    name: ticker.name,
+    unit: ticker.unit,
+    category: ticker.category,
+    note: ticker.note || null,
+    baseline: ticker.baseline,
+    price: price ? Math.round(price * 100) / 100 : null,
+    prevClose: prevClose ? Math.round(prevClose * 100) / 100 : null,
+    dayChange: roundMetric(dayChange),
+    monthChange: roundMetric(monthChange),
+    warImpact: roundMetric(warImpact),
+    sparkline,
+    currency: meta.currency || 'USD',
+    marketState: meta.regularMarketTime
+      ? (Date.now() / 1000 - meta.regularMarketTime < 3600 ? 'open' : 'closed')
+      : 'unknown',
+    error: false,
+  };
+}
+
 export default async function handler(req, res) {
   const theater = getTheater(req);
   if (!theater) {
@@ -53,48 +110,7 @@ export default async function handler(req, res) {
       const data = await r.json();
       const result = data?.chart?.result?.[0];
       if (!result) return { ...ticker, error: true };
-
-      const meta = result.meta || {};
-      const closes = result.indicators?.quote?.[0]?.close || [];
-
-      // Current price
-      const price = meta.regularMarketPrice || closes[closes.length - 1] || null;
-      const prevClose = meta.chartPreviousClose || meta.previousClose || null;
-
-      // Build sparkline from daily closes (last 30 days)
-      const sparkline = closes
-        .filter(c => c !== null)
-        .map(c => Math.round(c * 100) / 100);
-
-      // Calculate changes
-      const dayChange = price && prevClose ? ((price - prevClose) / prevClose * 100) : null;
-      const firstClose = sparkline.length > 0 ? sparkline[0] : null;
-      const monthChange = price && firstClose ? ((price - firstClose) / firstClose * 100) : null;
-
-      // War impact score: how far from pre-war baseline
-      const warImpact = price && ticker.baseline
-        ? ((price - ticker.baseline) / ticker.baseline * 100)
-        : null;
-
-      return {
-        symbol: ticker.symbol,
-        name: ticker.name,
-        unit: ticker.unit,
-        category: ticker.category,
-        note: ticker.note || null,
-        baseline: ticker.baseline,
-        price: price ? Math.round(price * 100) / 100 : null,
-        prevClose: prevClose ? Math.round(prevClose * 100) / 100 : null,
-        dayChange: dayChange ? Math.round(dayChange * 100) / 100 : null,
-        monthChange: monthChange ? Math.round(monthChange * 100) / 100 : null,
-        warImpact: warImpact ? Math.round(warImpact * 100) / 100 : null,
-        sparkline,
-        currency: meta.currency || 'USD',
-        marketState: meta.regularMarketTime
-          ? (Date.now() / 1000 - meta.regularMarketTime < 3600 ? 'open' : 'closed')
-          : 'unknown',
-        error: false,
-      };
+      return buildQuote(ticker, result);
     } catch (e) {
       return { ...ticker, error: true, errorMsg: e.message };
     }
@@ -147,9 +163,9 @@ export default async function handler(req, res) {
         score: stressScore,
         level: stressLevel,
         components: {
-          vix: vix?.price || null,
-          oilImpact: oil?.warImpact || null,
-          sp500Month: sp500?.monthChange || null,
+          vix: roundMetric(vix?.price),
+          oilImpact: roundMetric(oil?.warImpact),
+          sp500Month: roundMetric(sp500?.monthChange),
         },
       },
       theater,
